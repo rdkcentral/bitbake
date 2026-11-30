@@ -164,8 +164,8 @@ class SignatureGeneratorBasic(SignatureGenerator):
             raise
 
         #Slow but can be useful for debugging mismatched basehashes
-        #for task in self.taskdeps[fn]:
-        #    self.dump_sigtask(fn, task, d.getVar("STAMP"), False)
+        for task in self.taskdeps[fn]:
+            self.dump_sigtask(fn, task, d.getVar("STAMP", False), False)
 
         for task in taskdeps:
             d.setVar("BB_BASEHASH_task-%s" % task, self.basehash[fn + "." + task])
