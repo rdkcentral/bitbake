@@ -58,13 +58,10 @@ class ConfigParameters(object):
     def updateToServer(self, server, environment):
         options = {}
         for o in ["abort", "force", "invalidate_stamp",
-                  "debug", "dry_run", "dump_signatures",
+                  "verbose", "debug", "dry_run", "dump_signatures",
                   "debug_domains", "extra_assume_provided", "profile",
                   "prefile", "postfile", "server_timeout"]:
             options[o] = getattr(self.options, o)
-
-        options['build_verbose_shell'] = self.options.verbose
-        options['build_verbose_stdout'] = self.options.verbose
 
         ret, error = server.runCommand(["updateConfig", options, environment, sys.argv])
         if error:
@@ -128,8 +125,6 @@ class CookerConfiguration(object):
         self.skipsetscene = False
         self.invalidate_stamp = False
         self.dump_signatures = []
-        self.build_verbose_shell = False
-        self.build_verbose_stdout = False
         self.dry_run = False
         self.tracking = False
         self.xmlrpcinterface = []
@@ -202,17 +197,22 @@ def _inherit(bbclass, data):
     bb.parse.BBHandler.inherit(bbclass, "configuration INHERITs", 0, data)
     return data
 
-def findConfigFile(configfile, data):
+def findConfigFile(configfile, data, mc = "default"):
     search = []
     bbpath = data.getVar("BBPATH")
     if bbpath:
         for i in bbpath.split(":"):
-            search.append(os.path.join(i, "conf", configfile))
+            if mc != 'default':
+                bblayerpath = os.path.join(i, "conf/" + mc, configfile)
+                if not os.path.exists(bblayerpath):
+                    bblayerpath = os.path.join(i, "conf", configfile)
+            else:
+                bblayerpath = os.path.join(i, "conf", configfile)
+            search.append(bblayerpath)
     path = os.getcwd()
     while path != "/":
         search.append(os.path.join(path, "conf", configfile))
         path, _ = os.path.split(path)
-
     for i in search:
         if os.path.exists(i):
             return i
@@ -231,7 +231,7 @@ def findTopdir():
         bbpath = os.environ['BBPATH']
         d.setVar('BBPATH', bbpath)
 
-    layerconf = findConfigFile("bblayers.conf", d)
+    layerconf = findConfigFile("bblayers.conf", d, mc = "default")
     if layerconf:
         return os.path.dirname(os.path.dirname(layerconf))
     if bbpath:
@@ -302,8 +302,6 @@ class CookerDataBuilder(object):
 
             multiconfig = (self.data.getVar("BBMULTICONFIG") or "").split()
             for config in multiconfig:
-                if config[0].isdigit():
-                    bb.fatal("Multiconfig name '%s' is invalid as multiconfigs cannot start with a digit" % config)
                 mcdata = self.parseConfigurationFiles(self.prefiles, self.postfiles, config)
                 bb.event.fire(bb.event.ConfigParsed(), mcdata)
                 self.mcdata[config] = mcdata
@@ -333,8 +331,8 @@ class CookerDataBuilder(object):
         self.data = bb.data.createCopy(self.origdata)
         self.mcdata[''] = self.data
 
-    def _findLayerConf(self, data):
-        return findConfigFile("bblayers.conf", data)
+    def _findLayerConf(self, data, mc):
+        return findConfigFile("bblayers.conf", data, mc)
 
     def parseConfigurationFiles(self, prefiles, postfiles, mc = "default"):
         data = bb.data.createCopy(self.basedata)
@@ -344,19 +342,19 @@ class CookerDataBuilder(object):
         for f in prefiles:
             data = parse_config_file(f, data)
 
-        layerconf = self._findLayerConf(data)
+        layerconf = self._findLayerConf(data, mc)
         if layerconf:
             parselog.debug(2, "Found bblayers.conf (%s)", layerconf)
-            # By definition bblayers.conf is in conf/ of TOPDIR.
-            # We may have been called with cwd somewhere else so reset TOPDIR
-            data.setVar("TOPDIR", os.path.dirname(os.path.dirname(layerconf)))
-            data = parse_config_file(layerconf, data)
+
+            if mc == 'default':
+                # By definition bblayers.conf is in conf/ of TOPDIR.
+                # We may have been called with cwd somewhere else so reset TOPDIR
+                data.setVar("TOPDIR", os.path.dirname(os.path.dirname(layerconf)))
+
+            data = parse_config_file(layerconf, data)       
 
             layers = (data.getVar('BBLAYERS') or "").split()
             broken_layers = []
-
-            if not layers:
-                bb.fatal("The bblayers.conf file doesn't contain any BBLAYERS definition")
 
             data = bb.data.createCopy(data)
             approved = bb.utils.approved_variables()
@@ -409,8 +407,6 @@ class CookerDataBuilder(object):
                 if c in collections_tmp:
                     bb.fatal("Found duplicated BBFILE_COLLECTIONS '%s', check bblayers.conf or layer.conf to fix it." % c)
                 compat = set((data.getVar("LAYERSERIES_COMPAT_%s" % c) or "").split())
-                if compat and not layerseries:
-                    bb.fatal("No core layer found to work with layer '%s'. Missing entry in bblayers.conf?" % c)
                 if compat and not (compat & layerseries):
                     bb.fatal("Layer %s is not compatible with the core layer which only supports these series: %s (layer is compatible with %s)"
                               % (c, " ".join(layerseries), " ".join(compat)))

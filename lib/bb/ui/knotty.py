@@ -227,9 +227,7 @@ class TerminalFilter(object):
 
     def keepAlive(self, t):
         if not self.cuu:
-            print("Bitbake still alive (no events for %ds). Active tasks:" % t)
-            for t in self.helper.running_tasks:
-                print(t)
+            print("Bitbake still alive (%ds)" % t)
             sys.stdout.flush()
 
     def updateFooter(self):
@@ -382,27 +380,14 @@ _evt_list = [ "bb.runqueue.runQueueExitWait", "bb.event.LogExecTTY", "logging.Lo
               "bb.event.BuildBase", "bb.build.TaskStarted", "bb.build.TaskSucceeded", "bb.build.TaskFailedSilent",
               "bb.build.TaskProgress", "bb.event.ProcessStarted", "bb.event.ProcessProgress", "bb.event.ProcessFinished"]
 
-def drain_events_errorhandling(eventHandler):
-    # We don't have logging setup, we do need to show any events we see before exiting
-    event = True
-    logger = bb.msg.logger_create('bitbake', sys.stdout)
-    while event:
-        event = eventHandler.waitEvent(0)
-        if isinstance(event, logging.LogRecord):
-            logger.handle(event)
-
 def main(server, eventHandler, params, tf = TerminalFilter):
 
-    try:
-        if not params.observe_only:
-            params.updateToServer(server, os.environ.copy())
+    if not params.observe_only:
+        params.updateToServer(server, os.environ.copy())
 
-        includelogs, loglines, consolelogfile, logconfigfile = _log_settings_from_server(server, params.observe_only)
+    includelogs, loglines, consolelogfile, logconfigfile = _log_settings_from_server(server, params.observe_only)
 
-        loglevel, _ = bb.msg.constructLogOptions()
-    except bb.BBHandledException:
-        drain_events_errorhandling(eventHandler)
-        return 1
+    loglevel, _ = bb.msg.constructLogOptions()
 
     if params.options.quiet == 0:
         console_loglevel = loglevel
@@ -599,8 +584,7 @@ def main(server, eventHandler, params, tf = TerminalFilter):
     warnings = 0
     taskfailures = []
 
-    printintervaldelta = 10 * 60 # 10 minutes
-    printinterval = printintervaldelta
+    printinterval = 5000
     lastprint = time.time()
 
     termfilter = tf(main, helper, console_handlers, params.options.quiet)
@@ -610,7 +594,7 @@ def main(server, eventHandler, params, tf = TerminalFilter):
         try:
             if (lastprint + printinterval) <= time.time():
                 termfilter.keepAlive(printinterval)
-                printinterval += printintervaldelta
+                printinterval += 5000
             event = eventHandler.waitEvent(0)
             if event is None:
                 if main.shutdown > 1:
@@ -641,7 +625,7 @@ def main(server, eventHandler, params, tf = TerminalFilter):
 
             if isinstance(event, logging.LogRecord):
                 lastprint = time.time()
-                printinterval = printintervaldelta
+                printinterval = 5000
                 if event.levelno >= bb.msg.BBLogFormatter.ERROR:
                     errors = errors + 1
                     return_value = 1
